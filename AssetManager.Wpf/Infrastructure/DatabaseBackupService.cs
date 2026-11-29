@@ -1,20 +1,20 @@
+using System.IO;
 using AssetManager.Core.Data;
-using Microsoft.Data.SqlClient;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace AssetManager.Infrastructure;
 
 /// <summary>
-/// The File &rsaquo; Export data command, carried over unchanged in substance from the .NET
-/// Framework app: <c>BACKUP DATABASE @name TO DISK = @path WITH FORMAT</c>.
+/// The File &rsaquo; Export data command.
 ///
-/// <para>Both the database name and the path are passed as parameters, which T-SQL allows for
-/// BACKUP, so a path containing a quote cannot break out into the statement.</para>
+/// <para>The SQL Server version ran <c>BACKUP DATABASE</c>. With SQLite the equivalent is the
+/// online backup API, which copies the live database page by page into a new file while keeping
+/// it consistent, even if a write happens during the copy. The result is an ordinary SQLite
+/// database: to restore it, close the app and copy it over the data file.</para>
 ///
-/// <para>One thing worth knowing, which was equally true of the old app: the path is resolved by
-/// <em>SQL Server</em>, not by this process. With LocalDB they are the same machine, so it behaves
-/// like an ordinary save. Against a remote server the file lands on the server, and the SQL Server
-/// service account needs permission to write there.</para>
+/// <para>The copy is written next to the chosen path first and moved into place only once it is
+/// complete, so a failure never leaves a truncated file that looks like a valid backup.</para>
 /// </summary>
 public sealed class DatabaseBackupService
 {
@@ -22,73 +22,78 @@ public sealed class DatabaseBackupService
 
     public DatabaseBackupService(IDbContextFactory<TrackingStore> dbFactory) => _dbFactory = dbFactory;
 
-    public string SuggestedFileName => $"AssetManagerData_{DateTime.Now:yyyy-MM-dd_HHmm}.bak";
+    public string SuggestedFileName => $"AssetManagerData_{DateTime.Now:yyyy-MM-dd_HHmm}.db";
 
     /// <summary>
-    /// Backs the database up to <paramref name="destinationPath"/>.
-    /// Throws <see cref="BackupFailedException"/> with SQL Server's own message on failure.
+    /// Backs the database up to <paramref name="destinationPath"/>, replacing any file there.
+    /// Throws <see cref="BackupFailedException"/> on failure.
     /// </summary>
     public async Task BackupAsync(string destinationPath, CancellationToken ct = default)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct);
+        string sourceConnectionString;
+        await using (var db = await _dbFactory.CreateDbContextAsync(ct))
+        {
+            sourceConnectionString = db.Database.GetConnectionString()
+                ?? throw new BackupFailedException("The database connection string is not set.");
+        }
 
-        var databaseName = await ResolveDatabaseNameAsync(db, ct);
-        if (string.IsNullOrWhiteSpace(databaseName))
+        var sourcePath = new SqliteConnectionStringBuilder(sourceConnectionString).DataSource;
+        if (string.Equals(
+                Path.GetFullPath(sourcePath),
+                Path.GetFullPath(destinationPath),
+                StringComparison.OrdinalIgnoreCase))
         {
             throw new BackupFailedException(
-                "Could not work out which database to back up. Set Initial Catalog in the connection string.");
+                "That is the app's own data file. Choose a different file for the backup.");
         }
+
+        var tempPath = destinationPath + ".partial";
 
         try
         {
-            // WITH FORMAT overwrites rather than appending to an existing backup set, which is
-            // what the old app did and what the overwrite prompt in the save dialog implies.
-            await db.Database.ExecuteSqlRawAsync(
-                "BACKUP DATABASE @p0 TO DISK = @p1 WITH FORMAT;",
-                [databaseName, destinationPath],
-                ct);
+            await Task.Run(() => Copy(sourceConnectionString, tempPath), ct);
+            File.Move(tempPath, destinationPath, overwrite: true);
         }
-        catch (SqlException ex)
+        catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException)
         {
-            throw new BackupFailedException(BuildFailureMessage(ex, databaseName, destinationPath), ex);
+            TryDelete(tempPath);
+            throw new BackupFailedException(
+                $"Could not write the backup to '{destinationPath}'." +
+                Environment.NewLine + Environment.NewLine + ex.Message,
+                ex);
         }
     }
 
-    private static async Task<string?> ResolveDatabaseNameAsync(TrackingStore db, CancellationToken ct)
+    private static void Copy(string sourceConnectionString, string destinationPath)
     {
-        var fromConnection = db.Database.GetDbConnection().Database;
-        if (!string.IsNullOrWhiteSpace(fromConnection)) return fromConnection;
+        TryDelete(destinationPath);
 
-        // An attached .mdf with no Initial Catalog gets a generated name; ask the server for it.
-        // The old app scraped sys.databases with a LIKE on the file path to do the same thing.
-        await db.Database.OpenConnectionAsync(ct);
-        try
+        using var source = new SqliteConnection(sourceConnectionString);
+        source.Open();
+
+        // Pooling off, so the file handle is released as soon as this method returns and the
+        // finished file can be moved into place.
+        using var destination = new SqliteConnection(new SqliteConnectionStringBuilder
         {
-            await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SELECT DB_NAME();";
-            var result = await command.ExecuteScalarAsync(ct);
-            return result as string;
-        }
-        finally
-        {
-            await db.Database.CloseConnectionAsync();
-        }
+            DataSource = destinationPath,
+            Pooling = false,
+        }.ToString());
+        destination.Open();
+
+        source.BackupDatabase(destination);
     }
 
-    private static string BuildFailureMessage(SqlException ex, string databaseName, string path) =>
-        ex.Number switch
+    private static void TryDelete(string path)
+    {
+        try
         {
-            // Operating system error on the path SQL Server tried to write.
-            3201 => $"SQL Server could not write to '{path}'. The path is resolved by SQL Server, "
-                  + $"not by this program, and its service account needs write access to that folder."
-                  + Environment.NewLine + Environment.NewLine + ex.Message,
-
-            // BACKUP is not permitted for the login.
-            262 or 300 => $"The SQL Server login does not have permission to back up '{databaseName}'."
-                        + Environment.NewLine + Environment.NewLine + ex.Message,
-
-            _ => ex.Message,
-        };
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (IOException)
+        {
+            // Best effort: a leftover .partial file is harmless and is replaced next time.
+        }
+    }
 }
 
 public class BackupFailedException : Exception

@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\AssetManager.Core\AssetManager.Core.csproj" />
+    <ProjectReference Include="..\AssetManager.Migrations.Sqlite\AssetManager.Migrations.Sqlite.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -32,11 +33,7 @@
     <!-- 2.x is the first version to support .NET Core and later; 1.4.13 was .NET Framework only. -->
     <PackageReference Include="WpfAnimatedGif" Version="2.0.2" />
 
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.13" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.13">
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
-    </PackageReference>
+    <!-- SQLite (replacing LocalDB) comes in through AssetManager.Migrations.Sqlite. -->
 
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.13" />
   </ItemGroup>
