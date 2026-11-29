@@ -43,9 +43,9 @@ public partial class MainWindow : Window
         {
             AddExtension = true,
             CheckPathExists = true,
-            DefaultExt = ".bak",
+            DefaultExt = ".db",
             FileName = _backup.SuggestedFileName,
-            Filter = "Database backup (*.bak)|*.bak",
+            Filter = "SQLite database backup (*.db)|*.db",
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             OverwritePrompt = true,
         };

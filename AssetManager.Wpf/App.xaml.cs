@@ -3,11 +3,11 @@ using System.Windows;
 using AssetManager.Core.Data;
 using AssetManager.Core.Services;
 using AssetManager.Infrastructure;
+using AssetManager.Migrations.Sqlite;
 using AssetManager.ViewModels;
 using AssetManager.Views;
 using AssetManager.Views.UserControls;
 using CommunityToolkit.Mvvm.Messaging;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -68,16 +68,15 @@ public partial class App : Application
             ?? throw new InvalidOperationException(
                 "Connection string 'TrackingStore' is missing from appsettings.json.");
 
-        // |DataDirectory| is a .NET Framework convention that the modern SqlClient does not expand
-        // on its own. Resolving it here keeps the existing appsettings value working unchanged.
-        connectionString = connectionString.Replace(
-            "|DataDirectory|",
-            AppContext.BaseDirectory,
-            StringComparison.OrdinalIgnoreCase);
+        // The database is a single SQLite file private to this user, by default under
+        // %LOCALAPPDATA%\AssetManager. Environment variables in the path are expanded, and the
+        // folder is created, so a fresh install needs nothing set up beforehand.
+        connectionString = DesktopDatabase.PrepareConnectionString(connectionString);
 
         // A factory, not a scoped context: each window owns a context for its lifetime, which is
         // what makes the "you have unsaved changes" prompt work.
-        services.AddDbContextFactory<TrackingStore>(options => options.UseSqlServer(connectionString));
+        services.AddDbContextFactory<TrackingStore>(options =>
+            options.UseSqliteTrackingStore(connectionString));
 
         // Shared business logic.
         services.AddSingleton<InventoryCalculationService>();
