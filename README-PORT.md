@@ -1,6 +1,6 @@
 # AssetManager — .NET 10 port notes
 
-Three projects, two front ends, one copy of the business logic.
+Two front ends, one copy of the business logic, and one migrations project per database provider.
 
 ```
 AssetManager.sln
@@ -12,9 +12,9 @@ AssetManager.sln
 └── AssetManager.Blazor/              net10.0          Blazor web app       → PostgreSQL
 ```
 
-> **Everything now compiles, but the WPF app has not been run.** All projects build with the
-> .NET 10 SDK with no errors (the WPF project was built on Linux with `EnableWindowsTargeting`,
-> which compiles but cannot launch it). The first real launch on Windows is still untested.
+> All projects build clean with the .NET 10 SDK, and CI builds and tests them on every push and
+> pull request. Building is not the same as running: the WPF app has not been launched from this
+> branch yet. See *Building and testing*.
 
 
 ---
@@ -106,7 +106,7 @@ with the web app, not a forced migration.
 ## Running the desktop app
 
 ```bash
-dotnet build AssetManager.sln
+dotnet build AssetManager.Port.slnf
 dotnet run --project AssetManager.Wpf
 ```
 
@@ -217,16 +217,22 @@ The Blazor app's equivalent is `pg_dump`, on its own `/backup` page.
 
 ---
 
-## Build and test status
+## Building and testing
 
-Everything builds with the .NET 10 SDK (10.0.115) with no errors. The WPF project was compiled on
-Linux with `-p:EnableWindowsTargeting=true`, which proves it compiles but cannot launch it, so the
-first real launch on Windows is still untested.
-
-```bash
-dotnet build AssetManager.sln
-dotnet test AssetManager.Core.Tests
 ```
+dotnet build AssetManager.Port.slnf
+dotnet test AssetManager.Port.slnf
+```
+
+`AssetManager.Port.slnf` is a solution filter holding the new projects. It leaves out the legacy
+`EmmyHandmadeExpense` (.NET Framework 4.7.1, packages.config), which `dotnet build` cannot build.
+Opening `AssetManager.sln` in Visual Studio still shows everything.
+
+The WPF project targets `net10.0-windows`, so it builds on Windows. On Linux or macOS, add
+`-p:EnableWindowsTargeting=true` to compile it (it will not run there).
+
+`.github/workflows/build.yml` runs the same restore, Release build and tests on `windows-latest` for
+every push to `main` and every pull request.
 
 `AssetManager.Core.Tests` builds a real SQLite database from the desktop migrations and runs the
 shared services against it: quarter and range expense reports, the order-history totals, inventory
@@ -237,7 +243,8 @@ as text and evaluates sums, products and comparisons with its own SQL functions 
 Reading `Database.ProviderName` inside `ConfigureConventions` works in EF Core 10: the PostgreSQL
 migration maps every `DateTime` to `timestamp without time zone`, as intended.
 
-Still worth watching on the first Windows run: nullable warnings across the WPF project, and the
+Still unverified, because a build cannot show them: XAML bindings (WPF binding errors are runtime
+warnings in the Output window, not build errors), nullable warnings at runtime, and the
 `WpfAnimatedGif` 2.x XAML namespace in `StartupSplash.xaml`.
 
 ---
