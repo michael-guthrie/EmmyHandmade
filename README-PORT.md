@@ -1,6 +1,6 @@
 # AssetManager — .NET 10 port notes
 
-Three projects, two front ends, one copy of the business logic.
+Two front ends, one copy of the business logic, and one migrations project per database provider.
 
 ```
 AssetManager.sln
@@ -106,7 +106,7 @@ with the web app, not a forced migration.
 ## Running the desktop app
 
 ```bash
-dotnet build AssetManager.sln
+dotnet build AssetManager.Port.slnf
 dotnet run --project AssetManager.Wpf
 ```
 
