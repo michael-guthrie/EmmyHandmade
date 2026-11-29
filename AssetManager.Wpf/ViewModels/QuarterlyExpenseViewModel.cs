@@ -17,8 +17,11 @@ public sealed partial class QuarterlyExpenseViewModel : ObservableObject
 
     public IReadOnlyList<int> AvailableQuarters => ExpenseReportService.AvailableQuarters;
 
+    // A real List, not the collection expression [DateTime.Now.Year]. A one-element collection
+    // expression compiles to a read-only wrapper whose IList.IndexOf(null) throws for value types,
+    // and the year ComboBox calls exactly that while nothing is selected.
     [ObservableProperty]
-    private IReadOnlyList<int> _availableYears = [DateTime.Now.Year];
+    private IReadOnlyList<int> _availableYears = new List<int> { DateTime.Now.Year };
 
     [ObservableProperty]
     private decimal _expenseTotal;

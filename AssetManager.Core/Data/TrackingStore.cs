@@ -8,14 +8,14 @@ namespace AssetManager.Core.Data;
 /// EF Core port of the WPF app's EF6 <c>TrackingStore</c> context, shared by the desktop and web
 /// front ends.
 ///
-/// Table names, column names and decimal precisions are identical to the EF6 model, so this maps
-/// onto an existing SQL Server database created by the old app without reshaping anything.
+/// Table and column names are identical to the EF6 model, so data from the old SQL Server
+/// database can be copied across table for table.
 ///
-/// <para>The model is provider-neutral. Each app supplies its own provider — the WPF app uses SQL
-/// Server, the Blazor app PostgreSQL — and the only provider-specific decision, how
+/// <para>The model is provider-neutral. Each app supplies its own provider and migrations
+/// assembly: the WPF app uses SQLite (<c>AssetManager.Migrations.Sqlite</c>), the Blazor app
+/// PostgreSQL (<c>AssetManager.Migrations.Npgsql</c>). The only provider-specific decision, how
 /// <see cref="DateTime"/> maps to a column type, is made from
-/// <see cref="DatabaseFacade.ProviderName"/> so neither provider package has to be referenced
-/// here.</para>
+/// <see cref="DatabaseFacade.ProviderName"/> so no provider package has to be referenced here.</para>
 ///
 /// <para>Note that PostgreSQL folds unquoted identifiers to lower case; EF Core always quotes
 /// them, so the original PascalCase names survive, but hand-written SQL must quote them too
@@ -25,6 +25,7 @@ public class TrackingStore : DbContext
 {
     public const string NpgsqlProvider = "Npgsql.EntityFrameworkCore.PostgreSQL";
     public const string SqlServerProvider = "Microsoft.EntityFrameworkCore.SqlServer";
+    public const string SqliteProvider = "Microsoft.EntityFrameworkCore.Sqlite";
 
     public TrackingStore(DbContextOptions<TrackingStore> options) : base(options) { }
 
@@ -52,10 +53,14 @@ public class TrackingStore : DbContext
             // whose Kind is not Utc and shifts values on read.
             NpgsqlProvider => "timestamp without time zone",
 
-            // EF Core defaults to datetime2 on SQL Server, but the existing database was created
-            // by EF6, which used datetime. Matching it keeps this model mapping cleanly onto the
-            // tables that are already there.
+            // EF Core defaults to datetime2 on SQL Server, but the old database was created by
+            // EF6, which used datetime. Kept so the model still reads that database, for importing
+            // old data.
             SqlServerProvider => "datetime",
+
+            // SQLite has no date type. EF Core's default (ISO 8601 text, no offset) already keeps
+            // the value exactly as entered and sorts correctly, so nothing is overridden.
+            SqliteProvider => null,
 
             _ => null,
         };

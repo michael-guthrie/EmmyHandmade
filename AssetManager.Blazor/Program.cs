@@ -2,6 +2,7 @@ using AssetManager.Blazor.Components;
 using AssetManager.Blazor.Services;
 using AssetManager.Core.Data;
 using AssetManager.Core.Services;
+using AssetManager.Migrations.Npgsql;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
@@ -21,7 +22,7 @@ var connectionString = builder.Configuration.GetConnectionString("TrackingStore"
 // lives as long as the browser tab. A shared context would accumulate tracked entities for hours
 // and is not safe across concurrent renders.
 builder.Services.AddDbContextFactory<TrackingStore>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsqlTrackingStore(connectionString));
 
 builder.Services.AddScoped<InventoryCalculationService>();
 builder.Services.AddScoped<BatchCostingService>();

@@ -4,7 +4,10 @@
     "projects": [
       "AssetManager.Core\\AssetManager.Core.csproj",
       "AssetManager.Wpf\\AssetManager.Wpf.csproj",
-      "AssetManager.Blazor\\AssetManager.Blazor.csproj"
+      "AssetManager.Blazor\\AssetManager.Blazor.csproj",
+      "AssetManager.Migrations.Sqlite\\AssetManager.Migrations.Sqlite.csproj",
+      "AssetManager.Migrations.Npgsql\\AssetManager.Migrations.Npgsql.csproj",
+      "AssetManager.Core.Tests\\AssetManager.Core.Tests.csproj"
     ]
   }
 }
