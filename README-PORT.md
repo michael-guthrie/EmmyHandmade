@@ -9,9 +9,9 @@ AssetManager.sln
 └── AssetManager.Blazor/      net10.0          Blazor web app       → PostgreSQL
 ```
 
-> **The WPF app and the shared library have not been compiled.** They were written in an
-> environment without a .NET SDK. The Blazor app's foundation layer built clean before the split;
-> everything since has not. See *What to expect on first build*.
+> All three projects build clean (no errors, no warnings) with the .NET 10 SDK, and CI builds them
+> on every push and pull request. Building is not the same as running: nothing has been run against
+> a real database yet. See *Building*.
 
 ---
 
@@ -202,31 +202,28 @@ The Blazor app's equivalent is `pg_dump`, on its own `/backup` page.
 
 ---
 
-## What to expect on first build
+## Building
 
-The data and service layer compiled clean before it was split out, and the split was namespace
-changes only. New and therefore unverified: the whole WPF project, and the two provider-conditional
-lines in `TrackingStore`.
+```
+dotnet build AssetManager.Port.slnf
+```
 
-Most likely to need attention, in order:
+`AssetManager.Port.slnf` is a solution filter holding the three new projects. It leaves out the
+legacy `EmmyHandmadeExpense` (.NET Framework 4.7.1, packages.config), which `dotnet build` cannot
+build. Opening `AssetManager.sln` in Visual Studio still shows all four.
 
-1. **Package versions.** `CommunityToolkit.Mvvm` 8.4.0, `Microsoft.Xaml.Behaviors.Wpf` 1.1.135,
-   `WpfAnimatedGif` 2.0.2, EF Core 10.0.0 — all written without feed access. Run
-   `dotnet list package --outdated`, or just `dotnet add package <name>` for each.
-2. **Source-generator attributes.** `[ObservableProperty]` on a field named `_foo` generates `Foo`.
-   If a generated name collides with something hand-written, that is the error to read first.
-   CommunityToolkit 8.4 also warns if a partial class is missing `partial` — every view model here
-   has it.
-3. **`WpfAnimatedGif` 2.x namespace.** `StartupSplash.xaml` maps it as
-   `clr-namespace:WpfAnimatedGif;assembly=WpfAnimatedGif`; the old codeplex XML namespace URI is
-   gone. If 2.x exposes a different assembly name, that one line needs updating.
-4. **`Database.ProviderName` inside `ConfigureConventions`.** If EF Core 10 objects to reading it
-   there, move the DateTime mapping into each app's `OnConfiguring`/options instead.
-5. **Nullable warnings** across the WPF project — it has `<Nullable>enable</Nullable>` where the
-   original had no nullable context at all. Warnings, not errors.
+The WPF project targets `net10.0-windows`, so it builds on Windows. On Linux or macOS, add
+`-p:EnableWindowsTargeting=true` to compile it (it will not run there).
 
-The `Assets` folder is **not** in this delivery — the icons and `loading.gif` already in your repo
-are reused unchanged, and the csproj references them where they are.
+`.github/workflows/build.yml` runs the same restore and Release build on `windows-latest` for every
+push to `main` and every pull request.
+
+Still unverified, because a build cannot show them:
+
+1. **The two provider-conditional lines in `TrackingStore`.** `Database.ProviderName` inside
+   `ConfigureConventions` compiles; whether EF Core is happy reading it there shows only at runtime.
+2. **XAML bindings.** WPF binding errors are runtime warnings in the Output window, not build errors.
+3. **The EF6 to EF Core migration baseline** described above.
 
 ---
 

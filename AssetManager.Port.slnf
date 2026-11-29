@@ -1,0 +1,10 @@
+{
+  "solution": {
+    "path": "AssetManager.sln",
+    "projects": [
+      "AssetManager.Core\\AssetManager.Core.csproj",
+      "AssetManager.Wpf\\AssetManager.Wpf.csproj",
+      "AssetManager.Blazor\\AssetManager.Blazor.csproj"
+    ]
+  }
+}

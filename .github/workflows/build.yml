@@ -1,0 +1,31 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # WPF needs Windows. The legacy .NET Framework project (EmmyHandmadeExpense) is left out
+    # through AssetManager.Port.slnf, so only the .NET 10 port is built here.
+    runs-on: windows-latest
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore
+        run: dotnet restore AssetManager.Port.slnf
+
+      - name: Build
+        run: dotnet build AssetManager.Port.slnf --configuration Release --no-restore
