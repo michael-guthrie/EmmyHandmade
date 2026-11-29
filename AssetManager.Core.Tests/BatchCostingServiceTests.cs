@@ -211,14 +211,14 @@ public sealed class BatchCostingServiceTests : IDisposable
         Assert.Equal(8M, result.Cost);
     }
 
-    // ---- Known bugs, pinned as they behave today -----------------------------------------------
+    // ---- Partly used lots and the batch date ----------------------------------------------------
 
     [Fact]
-    public async Task Partly_used_lot_writes_down_need_by_the_whole_lot()
+    public async Task Partly_used_lot_supplies_only_what_is_left_then_the_next_lot()
     {
-        // Lot 1 has 6 left after an earlier batch used 4. Costing 8 should take those 6 at $1
-        // and 2 more from lot 2 at $2 = $10. Today the need is reduced by lot 1's full 10, so
-        // the line stops after lot 1 and comes out at $6.
+        // Lot 1 has 6 left after an earlier batch used 4. Costing 8 takes those 6 at $1 and 2
+        // more from lot 2 at $2. (Previously the need was reduced by lot 1's full 10, so the
+        // line stopped after lot 1 and came out at $6.)
         var item = _db.AddItem();
         _db.AddLot(item, 10M, 1M, Jan1);
         _db.AddLot(item, 10M, 2M, Jan1.AddDays(1));
@@ -227,23 +227,76 @@ public sealed class BatchCostingServiceTests : IDisposable
         var result = await Cost(item.Id, 8M, Mar1);
 
         Assert.Equal(CostStatus.Costed, result.Status);
+        Assert.Equal(6M * 1M + 2M * 2M, result.Cost);
+        Assert.Equal(new[] { 6M, 2M }, result.History.Select(h => h.AdjustedQuantity));
+    }
+
+    [Fact]
+    public async Task Partly_used_lot_that_covers_the_line_is_the_only_one_drawn()
+    {
+        var item = _db.AddItem();
+        _db.AddLot(item, 10M, 1M, Jan1);
+        _db.AddLot(item, 10M, 2M, Jan1.AddDays(1));
+        _db.AddBatch(Feb1, item, used: 4M);
+
+        var result = await Cost(item.Id, 6M, Mar1);
+
         Assert.Equal(6M, result.Cost);
         Assert.Single(result.History);
     }
 
     [Fact]
-    public async Task Lot_received_after_the_batch_is_used_to_cost_it()
+    public async Task Partly_used_lot_in_another_unit_is_drawn_down_correctly()
     {
-        // Only 5 were on hand on the batch date. Today the April lot is drawn on anyway, so a
-        // batch that could not have been made from stock still comes out fully costed.
+        // 1 lb (16 oz) at $16/lb = $1/oz, 4 oz already used; then 1 lb at $32/lb = $2/oz.
+        // Costing 14 oz: 12 oz at $1 + 2 oz at $2.
+        var item = _db.AddItem(unit: Ounce);
+        _db.AddLot(item, 1M, 16M, Jan1, unit: Pound);
+        _db.AddLot(item, 1M, 32M, Jan1.AddDays(1), unit: Pound);
+        _db.AddBatch(Feb1, item, used: 4M);
+
+        var result = await Cost(item.Id, 14M, Mar1);
+
+        Assert.Equal(12M + 4M, result.Cost);
+    }
+
+    [Fact]
+    public async Task Lot_received_after_the_batch_is_not_used()
+    {
+        // Only 5 were on hand on the batch date, so the batch cannot be fully costed from stock.
+        // (Previously the April lot was drawn on anyway.)
         var item = _db.AddItem();
         _db.AddLot(item, 5M, 1M, Jan1);
         _db.AddLot(item, 10M, 3M, Apr1);
 
         var result = await Cost(item.Id, 8M, Mar1);
 
+        Assert.Equal(CostStatus.NotFound, result.Status);
+        Assert.Null(result.Cost);
+    }
+
+    [Fact]
+    public async Task Later_lot_does_not_affect_a_line_earlier_stock_covers()
+    {
+        var item = _db.AddItem();
+        _db.AddLot(item, 10M, 1M, Jan1);
+        _db.AddLot(item, 10M, 3M, Apr1);
+
+        var result = await Cost(item.Id, 8M, Mar1);
+
+        Assert.Equal(8M, result.Cost);
+    }
+
+    [Fact]
+    public async Task Lot_received_on_the_batch_date_is_used()
+    {
+        var item = _db.AddItem();
+        _db.AddLot(item, 10M, 2M, Mar1);
+
+        var result = await Cost(item.Id, 5M, Mar1);
+
         Assert.Equal(CostStatus.Costed, result.Status);
-        Assert.Equal(5M * 1M + 3M * 3M, result.Cost);
+        Assert.Equal(10M, result.Cost);
     }
 
     // ---- Whole-batch costing -------------------------------------------------------------------

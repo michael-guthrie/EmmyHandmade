@@ -107,8 +107,9 @@ public sealed class BatchCostingService
             .Select(bli => new ConsumptionRow(bli.Quantity, bli.UnitOfMeasureId))
             .ToListAsync(ct);
 
-        // The WPF original considered every received order here, not only those received on or
-        // before the batch date. Preserved as-is.
+        // Only stock that had arrived by the batch date can have gone into it. An order received
+        // the same day counts. (The WPF original considered every received order, so a batch
+        // could be costed against a delivery that came weeks later.)
         //
         // Id is the tiebreaker after date: several orders can share a received date, and without a
         // total order the lots would be drawn down in whatever sequence the database happened to
@@ -116,7 +117,9 @@ public sealed class BatchCostingService
         var orderItems = await db.OrderItems.AsNoTracking()
             .Include(oi => oi.Order)
             .Include(oi => oi.UnitOfMeasure)
-            .Where(oi => oi.InventoryItemId == item.Id && oi.Order!.DateReceived != null)
+            .Where(oi => oi.InventoryItemId == item.Id
+                         && oi.Order!.DateReceived != null
+                         && oi.Order.DateReceived <= batchDate)
             .OrderBy(oi => oi.Order!.DateReceived)
             .ThenBy(oi => oi.Id)
             .ToListAsync(ct);
@@ -180,12 +183,10 @@ public sealed class BatchCostingService
                     history.Add(new CostHistoryEntry(orderItem, adjustedUsedQty, adjustedUnitPrice));
                 }
 
-                // NOTE: the WPF original decrements by the whole lot quantity here, not by the
-                // amount actually drawn (adjustedUsedQty). Where a lot is only partly available
-                // because earlier batches already consumed it, the remaining need is written down
-                // faster than value is credited, so the line can finish costed below its true
-                // cost. Preserved deliberately so figures match the desktop app; see README-PORT.md.
-                qtyForValue -= adjustedQuantity;
+                // Reduce the outstanding need by what was actually drawn from this lot. (The WPF
+                // original subtracted the whole lot quantity, so a lot that earlier batches had
+                // partly consumed ended the line early and under-costed it.)
+                qtyForValue -= adjustedUsedQty;
             }
 
             if (qtyForValue <= 0M)
