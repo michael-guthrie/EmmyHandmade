@@ -4,37 +4,59 @@ Three projects, two front ends, one copy of the business logic.
 
 ```
 AssetManager.sln
-├── AssetManager.Core/        net10.0          entities, DbContext, all business logic
-├── AssetManager.Wpf/         net10.0-windows  WPF desktop app      → SQL Server
-└── AssetManager.Blazor/      net10.0          Blazor web app       → PostgreSQL
+├── AssetManager.Core/                net10.0          entities, DbContext, all business logic
+├── AssetManager.Core.Tests/          net10.0          service tests on a real SQLite database
+├── AssetManager.Migrations.Sqlite/   net10.0          EF Core migrations for the desktop app
+├── AssetManager.Migrations.Npgsql/   net10.0          EF Core migrations for the web app
+├── AssetManager.Wpf/                 net10.0-windows  WPF desktop app      → SQLite
+└── AssetManager.Blazor/              net10.0          Blazor web app       → PostgreSQL
 ```
 
-> All three projects build clean (no errors, no warnings) with the .NET 10 SDK, and CI builds them
-> on every push and pull request. Building is not the same as running: nothing has been run against
-> a real database yet. See *Building*.
+> All projects build clean with the .NET 10 SDK, and CI builds and tests them on every push and
+> pull request. Building is not the same as running: the WPF app has not been launched from this
+> branch yet. See *Building and testing*.
+
 
 ---
 
-## The two apps are on different databases
+## The two apps keep separate data, on purpose
 
-You chose SQL Server for the desktop app and PostgreSQL for the web app, and chose to keep both
-long term. That is workable, but it means **two separate copies of the business data that will
-diverge the moment both are used.** An order entered on the desktop will not appear on the web,
-and inventory levels will drift apart permanently.
+The desktop app is a standalone local app; the web app is a separate service. They share the
+model and every line of business logic in `AssetManager.Core`, but not a database.
 
-The code is arranged so the *logic* cannot diverge — both apps run the identical costing and
-valuation from `AssetManager.Core`, and `TrackingStore` is provider-neutral. Pointing both at one
-database is a connection-string change in one file and nothing else:
+| | Desktop (WPF) | Web (Blazor) |
+|---|---|---|
+| Database | SQLite, one file per Windows user | PostgreSQL |
+| Where | `%LOCALAPPDATA%\AssetManager\AssetManager.db` | Server named in `appsettings.json` |
+| Install | Nothing beyond the app; no LocalDB, no service | A PostgreSQL server |
+| Migrations | `AssetManager.Migrations.Sqlite` | `AssetManager.Migrations.Npgsql` |
+| Backup | SQLite online backup to a `.db` file | `pg_dump` |
 
-- To put both on SQL Server: change `AssetManager.Blazor`'s `Program.cs` from `UseNpgsql` to
-  `UseSqlServer` and give it the desktop app's connection string.
-- To put both on PostgreSQL: change `AssetManager.Wpf`'s `App.xaml.cs` from `UseSqlServer` to
-  `UseNpgsql`, and swap the SQL Server backup service for the pg_dump one.
+The web app is planned to become multi-user: one `AssetManagerUser` database mapping Google and
+Microsoft sign-ins to a separate `AssetManager_{key}` database per account. That is not built yet.
 
-Worth doing before the data is far enough apart to be painful to reconcile. Flagging it once
-and then leaving it alone.
+EF Core migrations are specific to one provider, which is why each provider has its own
+migrations project. Use the `UseSqliteTrackingStore` / `UseNpgsqlTrackingStore` extensions from
+those projects rather than a bare `UseSqlite` / `UseNpgsql`, so EF Core finds the right set.
 
----
+### Adding a migration
+
+Change the model in `AssetManager.Core`, then add the migration to **both** projects:
+
+```bash
+dotnet ef migrations add <Name> -p AssetManager.Migrations.Sqlite -s AssetManager.Migrations.Sqlite
+dotnet ef migrations add <Name> -p AssetManager.Migrations.Npgsql -s AssetManager.Migrations.Npgsql
+```
+
+Each project has a design-time factory, so neither app has to be started.
+
+The desktop app applies its migrations at startup. The web app does not yet, so create or update
+its database by hand:
+
+```bash
+dotnet ef database update -p AssetManager.Migrations.Npgsql -s AssetManager.Migrations.Npgsql \
+  --connection "Host=localhost;Database=assetmanager;Username=assetmanager;Password=..."
+```
 
 ## What changed in the WPF app
 
@@ -43,6 +65,7 @@ and then leaving it alone.
 | Framework | .NET Framework 4.7.1 | .NET 10 (`net10.0-windows`) |
 | Project | old-style csproj + packages.config | SDK-style csproj |
 | ORM | EF6 | EF Core 10 (via Core) |
+| Database | SQL Server LocalDB (installed as a prerequisite) | SQLite file in %LOCALAPPDATA%, nothing to install |
 | MVVM | MvvmLight 5.2 | CommunityToolkit.Mvvm |
 | Behaviors | System.Windows.Interactivity | Microsoft.Xaml.Behaviors.Wpf |
 | Animated GIF | WpfAnimatedGif 1.4.13 | WpfAnimatedGif 2.x |
@@ -91,37 +114,30 @@ Connection string and startup behaviour live in `AssetManager.Wpf/appsettings.js
 
 ```json
 {
-  "ConnectionStrings": { "TrackingStore": "Data Source=(LocalDB)\\MSSQLLocalDB;..." },
-  "Database": { "MigrateOnStartup": false, "SeedOnStartup": true }
+  "ConnectionStrings": { "TrackingStore": "Data Source=%LOCALAPPDATA%\\AssetManager\\AssetManager.db" },
+  "Database": { "MigrateOnStartup": true, "SeedOnStartup": true }
 }
 ```
 
-`|DataDirectory|` in the connection string is expanded at startup, so the existing LocalDB
-file-attach string works unchanged. Any setting can be overridden with an environment variable
-prefixed `ASSETMANAGER_`.
+Environment variables in the path are expanded and the folder is created at startup, so the first
+launch on a new machine creates the database file, applies the migrations and seeds the starter
+data with nothing installed beforehand. A relative path is taken relative to the app's folder. Any
+setting can be overridden with an environment variable prefixed `ASSETMANAGER_`.
 
-### Migrations against your existing database — read before enabling
+The file is an ordinary SQLite database: any SQLite tool on the same machine can open it.
 
-`MigrateOnStartup` is **false** on purpose. Your SQL Server database already has its schema, built
-by EF6 migrations, and EF Core knows nothing about EF6's `__MigrationHistory` table. Running
-`dotnet ef database update` against it blind would try to create tables that already exist.
+### Data from the old app
 
-To bring it under EF Core migrations, baseline it:
+The old app's data lives in SQL Server LocalDB, and the new app does not read it. Bringing it
+across needs a one-time import (planned, not built), which reads the old tables and copies them
+into the SQLite file. No EF6-to-EF Core baseline is needed, because the new database starts from
+its own first migration.
 
-```bash
-cd AssetManager.Wpf
-dotnet ef migrations add InitialCreate
-# Inspect the generated Up() -- it should describe the schema you already have.
-dotnet ef migrations script 0 InitialCreate --output baseline.sql   # review, do not run
-```
-
-Then insert the migration's row into `__EFMigrationsHistory` by hand so EF Core treats it as
-already applied, and only after that set `MigrateOnStartup` to true. Take a backup first — the
-app's own File ▸ Export data does exactly that.
-
-The model is mapped to match what EF6 built, including `datetime` rather than EF Core's default
-`datetime2`, so a baseline migration should come out close to a no-op. If it does not, that
-difference is worth understanding before you apply anything.
+For whoever writes that import: the EF Core model does **not** match the schema EF6 built, so do
+not point EF Core migrations at the old database. EF6 used `varchar` for five name and order
+columns, `decimal(18,2)` for several money and quantity columns, cascade deletes on three foreign
+keys, and its own constraint names (`PK_dbo.Batch`, `FK_dbo.BatchItem_dbo.Batch_BatchId`,
+`IX_BatchId`). Reading the data through the model is fine; migrating that database is not.
 
 ---
 
@@ -137,9 +153,8 @@ units and conversions matched on id, inventory items matched on name, nothing ev
 deleted. This mirrors what EF6's `Seed` method actually did with `AddOrUpdate`. An item you have
 since renamed or re-costed is left alone.
 
-**If you already created an EF Core migration for the Blazor app**, it contains `InsertData` calls
-for the seed rows. Regenerate it, or add a migration that drops them — otherwise the next
-migration will try to delete rows the seeder is inserting.
+The `InitialCreate` migrations in both migrations projects contain no seed rows. Keep it that way:
+a migration with `InsertData` for these rows would fight the seeder.
 
 ---
 
@@ -190,40 +205,47 @@ not carried over; each window reverts to its default once and is then remembered
 
 ## File ▸ Export data
 
-Unchanged in substance: still `BACKUP DATABASE @name TO DISK = @path WITH FORMAT`, still behind a
-save dialog. Both the name and the path are passed as parameters, which T-SQL allows for BACKUP.
+The SQL Server version ran `BACKUP DATABASE`. The desktop app now uses SQLite's online backup,
+which copies the live database into a new `.db` file and stays consistent even if a write happens
+during the copy. The copy is written to a `.partial` file first and moved into place only when it
+is complete, so a failed export never leaves a file that looks like a good backup. Choosing the
+app's own data file as the destination is refused.
 
-One thing that was equally true before and is worth knowing: the path is resolved by **SQL
-Server**, not by the app. With LocalDB they are the same machine. Against a remote server the file
-lands on the server, and the service account needs write access there. The error messages now say
-so rather than surfacing a raw SQL error number.
+To restore, close the app and copy the backup over `AssetManager.db`.
 
 The Blazor app's equivalent is `pg_dump`, on its own `/backup` page.
 
 ---
 
-## Building
+## Building and testing
 
 ```
 dotnet build AssetManager.Port.slnf
+dotnet test AssetManager.Port.slnf
 ```
 
-`AssetManager.Port.slnf` is a solution filter holding the three new projects. It leaves out the
-legacy `EmmyHandmadeExpense` (.NET Framework 4.7.1, packages.config), which `dotnet build` cannot
-build. Opening `AssetManager.sln` in Visual Studio still shows all four.
+`AssetManager.Port.slnf` is a solution filter holding the new projects. It leaves out the legacy
+`EmmyHandmadeExpense` (.NET Framework 4.7.1, packages.config), which `dotnet build` cannot build.
+Opening `AssetManager.sln` in Visual Studio still shows everything.
 
 The WPF project targets `net10.0-windows`, so it builds on Windows. On Linux or macOS, add
 `-p:EnableWindowsTargeting=true` to compile it (it will not run there).
 
-`.github/workflows/build.yml` runs the same restore and Release build on `windows-latest` for every
-push to `main` and every pull request.
+`.github/workflows/build.yml` runs the same restore, Release build and tests on `windows-latest` for
+every push to `main` and every pull request.
 
-Still unverified, because a build cannot show them:
+`AssetManager.Core.Tests` builds a real SQLite database from the desktop migrations and runs the
+shared services against it: quarter and range expense reports, the order-history totals, inventory
+and product totals, and batch line costing. SQLite has no decimal type, so EF Core stores decimals
+as text and evaluates sums, products and comparisons with its own SQL functions (`ef_sum`,
+`ef_multiply`, `ef_compare`). The tests confirm those return exact values.
 
-1. **The two provider-conditional lines in `TrackingStore`.** `Database.ProviderName` inside
-   `ConfigureConventions` compiles; whether EF Core is happy reading it there shows only at runtime.
-2. **XAML bindings.** WPF binding errors are runtime warnings in the Output window, not build errors.
-3. **The EF6 to EF Core migration baseline** described above.
+Reading `Database.ProviderName` inside `ConfigureConventions` works in EF Core 10: the PostgreSQL
+migration maps every `DateTime` to `timestamp without time zone`, as intended.
+
+Still unverified, because a build cannot show them: XAML bindings (WPF binding errors are runtime
+warnings in the Output window, not build errors), nullable warnings at runtime, and the
+`WpfAnimatedGif` 2.x XAML namespace in `StartupSplash.xaml`.
 
 ---
 
@@ -241,7 +263,9 @@ Still unverified, because a build cannot show them:
 | `Helpers/MessengerToken.cs` | `Infrastructure/Messages.cs` |
 | `Properties/Settings` | `Infrastructure/UserSettingsService.cs` |
 | `MainWindow.CommonWindowHandling` | `Infrastructure/WindowManager.cs` |
-| `MainWindow.ExportDataMenuItem_Click` | `Infrastructure/DatabaseBackupService.cs` |
+| `MainWindow.ExportDataMenuItem_Click` | `Infrastructure/DatabaseBackupService.cs` (SQLite backup) |
+| `Migrations/*` (EF6) | `AssetManager.Migrations.Sqlite/` and `AssetManager.Migrations.Npgsql/` (fresh `InitialCreate`) |
+| LocalDB connection setup | `Infrastructure/DesktopDatabase.cs` |
 | `Add*/Edit*ViewModel` pairs | one view model each, with a nullable id |
 | `Helpers/GridPaginator.cs` | not ported (see above) |
 | `Views/CreateItem.xaml` | not ported (see above) |

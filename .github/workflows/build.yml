@@ -29,3 +29,6 @@ jobs:
 
       - name: Build
         run: dotnet build AssetManager.Port.slnf --configuration Release --no-restore
+
+      - name: Test
+        run: dotnet test AssetManager.Port.slnf --configuration Release --no-build
