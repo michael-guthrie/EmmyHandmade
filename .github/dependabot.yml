@@ -1,0 +1,26 @@
+# Weekly pull requests to keep NuGet packages and the CI actions up to date.
+# Each one runs the Build workflow, so an update that breaks the build shows up red.
+version: 2
+updates:
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    # The legacy .NET Framework app is kept for reference only and is not built in CI.
+    exclude-paths:
+      - "EmmyHandmadeExpense/**"
+      - "packages/**"
+    ignore:
+      # Major versions (EF Core 11, MudBlazor 9, ...) move with .NET releases; take those on purpose.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      ef-core:
+        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.Extensions.*", "Npgsql*"]
+      test:
+        patterns: ["xunit*", "Microsoft.NET.Test.Sdk", "coverlet*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

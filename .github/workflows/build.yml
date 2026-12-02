@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch or PR cancels the run it replaces.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     # WPF needs Windows. The legacy .NET Framework project (EmmyHandmadeExpense) is left out
@@ -27,8 +32,18 @@ jobs:
       - name: Restore
         run: dotnet restore AssetManager.Port.slnf
 
+      # The port builds with zero warnings, so any new warning fails the build to keep it that way.
       - name: Build
-        run: dotnet build AssetManager.Port.slnf --configuration Release --no-restore
+        run: dotnet build AssetManager.Port.slnf --configuration Release --no-restore -warnaserror
+
+      # Fails when any direct or transitive NuGet package has a known security advisory.
+      - name: Check for vulnerable packages
+        shell: pwsh
+        run: |
+          $report = dotnet list AssetManager.Port.slnf package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Output $report
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($report -match 'has the following vulnerable packages') { exit 1 }
 
       - name: Test
         run: dotnet test AssetManager.Port.slnf --configuration Release --no-build
