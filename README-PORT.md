@@ -160,19 +160,23 @@ a migration with `InsertData` for these rows would fight the seeder.
 
 ## Behaviour preserved, and behaviour deliberately changed
 
-### Still preserved (flagged in earlier rounds, still unfixed by choice)
-
-**Batch line costing writes down the remaining need too fast.** In
-`BatchCostingService.CalculateLineCost`, each purchase lot credits value for the amount drawn but
-decrements the outstanding need by the *full* lot quantity. Where a lot was partly consumed by
-earlier batches, the line stops costing early and the batch comes out cheaper than it was. Both
-apps now share this behaviour, so they agree with each other and with the old desktop app. The fix
-is one identifier; it will change historical batch costs.
-
-**Batch costing ignores the batch date when selecting lots.** Prior consumption is filtered to
-earlier batches, but the lots it costs against include orders received *after* the batch.
-
 ### Changed on purpose
+
+**Batch line costing now draws down the remaining need by what each lot actually supplied.** In
+`BatchCostingService.CalculateLineCost`, each purchase lot credited value for the amount drawn but
+reduced the outstanding need by the *full* lot quantity. Where a lot was partly consumed by
+earlier batches, the line stopped costing early and the batch came out cheaper than it was. It now
+subtracts the amount drawn, so the shortfall is taken from the next lot.
+
+**Batch costing only uses stock received on or before the batch date.** Prior consumption was
+already filtered to earlier batches, but the lots it costed against included orders received
+*after* the batch. Lots are now filtered to `DateReceived <= BatchDate`, the same rule inventory
+valuation uses. A batch that could not have been made from the stock on hand now shows
+"Not found" (incomplete) instead of borrowing a later delivery's price.
+
+**Both of these change batch costs relative to the old desktop app.** The stored `Batch.Cost` is
+only recalculated when a batch is opened and saved, so existing records keep their old figure
+until then. Both are covered by `AssetManager.Core.Tests` (`dotnet test AssetManager.Core.Tests`).
 
 **Product cost-per-unit now matches the rest of the app.** The old `ViewProducts` screen summed
 every batch's cost and divided by every batch's units — a lifetime average. It now uses the shared
