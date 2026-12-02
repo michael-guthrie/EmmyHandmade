@@ -14,6 +14,11 @@
             Returns the number of frames in the image.
             </summary>
         </member>
+        <member name="P:WpfAnimatedGif.ImageAnimationController.Duration">
+            <summary>
+            Returns the duration of the animation.
+            </summary>
+        </member>
         <member name="P:WpfAnimatedGif.ImageAnimationController.IsPaused">
             <summary>
             Returns a value that indicates whether the animation is paused.
