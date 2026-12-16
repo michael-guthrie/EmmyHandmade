@@ -5,7 +5,7 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:AssetManager"
         xmlns:xceed="http://schemas.xceed.com/wpf/xaml/toolkit"
-        xmlns:gif="http://wpfanimatedgif.codeplex.com"
+        xmlns:gif="https://github.com/XamlAnimatedGif/XamlAnimatedGif"
         mc:Ignorable="d"
         Title="Initializing..." Height="160" Width="340">
     <Grid>
@@ -14,7 +14,7 @@
             <ColumnDefinition Width="1*"/>
         </Grid.ColumnDefinitions>
 
-        <Image Grid.Column="0" gif:ImageBehavior.AnimatedSource="Assets/loading.gif" Width="250" Height="200" ClipToBounds="True" Margin="-70,-20,0,0">
+        <Image Grid.Column="0" gif:AnimationBehavior.SourceUri="Assets/loading.gif" Width="250" Height="200" ClipToBounds="True" Margin="-70,-20,0,0">
             <Image.Clip>
                 <RectangleGeometry Rect="80,20,100,100"/>
             </Image.Clip>
