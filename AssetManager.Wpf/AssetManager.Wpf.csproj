@@ -35,7 +35,7 @@
 
     <!-- SQLite (replacing LocalDB) comes in through AssetManager.Migrations.Sqlite. -->
 
-    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
