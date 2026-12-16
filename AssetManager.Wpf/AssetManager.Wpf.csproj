@@ -31,7 +31,7 @@
     <PackageReference Include="Microsoft.Xaml.Behaviors.Wpf" Version="1.1.161" />
 
     <!-- 2.x is the first version to support .NET Core and later; 1.4.13 was .NET Framework only. -->
-    <PackageReference Include="WpfAnimatedGif" Version="2.0.2" />
+    <PackageReference Include="XamlAnimatedGif" Version="2.3.2" />
 
     <!-- SQLite (replacing LocalDB) comes in through AssetManager.Migrations.Sqlite. -->
 
