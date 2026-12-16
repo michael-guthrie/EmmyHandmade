@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using AssetManager.Core.Data.Import;
 using AssetManager.Infrastructure;
 using AssetManager.ViewModels;
 using AssetManager.Views;
@@ -16,15 +17,20 @@ public partial class MainWindow : Window
 {
     private readonly WindowManager _windows;
     private readonly DatabaseBackupService _backup;
+    private readonly LegacyImportService _legacyImport;
+    private readonly QuarterlyExpenseViewModel _quarterlyViewModel;
 
     public MainWindow(
         WindowManager windows,
         DatabaseBackupService backup,
+        LegacyImportService legacyImport,
         QuarterlyExpenseViewModel quarterlyViewModel,
         ExpenseDetailViewModel detailViewModel)
     {
         _windows = windows;
         _backup = backup;
+        _legacyImport = legacyImport;
+        _quarterlyViewModel = quarterlyViewModel;
 
         InitializeComponent();
 
@@ -71,6 +77,90 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             WeakReferenceMessenger.Default.Send(new Messages.AppError(ex, "Could not export the data."));
+        }
+        finally
+        {
+            Cursor = previousCursor;
+        }
+    }
+
+    private async void ImportLegacyDataMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        const string title = "Import data from the old app";
+
+        if (_windows.OpenWindows.Any(w => w != this))
+        {
+            MessageBox.Show(this, "Close the other windows first, so none of them shows data from before the import.",
+                title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var previousCursor = Cursor;
+        try
+        {
+            Cursor = System.Windows.Input.Cursors.Wait;
+            var canImport = await _legacyImport.CanImportAsync();
+            Cursor = previousCursor;
+
+            if (!canImport)
+            {
+                MessageBox.Show(this,
+                    "This app already has data of its own (orders, batches, products, output, expenses or new " +
+                    "inventory items), so the old app's data can't be imported into it." + Environment.NewLine + Environment.NewLine +
+                    "The import is for a new installation, before anything has been entered.",
+                    title, MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            var likely = _legacyImport.FindLikelyOldDatabase();
+            var dialog = new OpenFileDialog
+            {
+                Title = "Choose the old app's database (AssetManager.mdf)",
+                Filter = "Old AssetManager database (*.mdf)|*.mdf",
+                CheckFileExists = true,
+                InitialDirectory = likely is null ? null : System.IO.Path.GetDirectoryName(likely),
+                FileName = likely is null ? string.Empty : System.IO.Path.GetFileName(likely),
+            };
+
+            if (dialog.ShowDialog(this) != true) return;
+
+            var confirm = MessageBox.Show(this,
+                "Copy all the data from" + Environment.NewLine + dialog.FileName + Environment.NewLine + Environment.NewLine +
+                "into this app? The old file is not changed. The starter units and ingredients here are replaced " +
+                "by the old app's own, including any edits you made to them.",
+                title, MessageBoxButton.OKCancel, MessageBoxImage.Question, MessageBoxResult.OK);
+            if (confirm != MessageBoxResult.OK) return;
+
+            Cursor = System.Windows.Input.Cursors.Wait;
+            var result = await _legacyImport.ImportAsync(dialog.FileName);
+            Cursor = previousCursor;
+
+            // Every lookup and total on screen was loaded before the import.
+            WeakReferenceMessenger.Default.Send(new Messages.ItemsChanged([]));
+            WeakReferenceMessenger.Default.Send(new Messages.ProductsChanged([]));
+            _quarterlyViewModel.InitializeBackground();
+
+            var summary = string.Join(Environment.NewLine,
+                result.Tables.Where(t => t.Rows > 0).Select(t => $"  {t.Table}: {t.Rows}"));
+            var message = $"Imported {result.TotalRows} rows." + Environment.NewLine + summary;
+            if (result.Warnings.Count > 0)
+            {
+                message += Environment.NewLine + Environment.NewLine + "Please note:" + Environment.NewLine +
+                           string.Join(Environment.NewLine, result.Warnings.Select(w => "  - " + w));
+            }
+
+            MessageBox.Show(this, message, title, MessageBoxButton.OK,
+                result.Warnings.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+        }
+        catch (LegacyImportException ex)
+        {
+            MessageBox.Show(this,
+                "Nothing was imported." + Environment.NewLine + Environment.NewLine + ex.Message,
+                title, MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        catch (Exception ex)
+        {
+            WeakReferenceMessenger.Default.Send(new Messages.AppError(ex, "Could not import the old data. Nothing was changed."));
         }
         finally
         {
