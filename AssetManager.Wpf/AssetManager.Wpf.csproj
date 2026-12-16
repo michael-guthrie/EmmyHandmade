@@ -35,6 +35,11 @@
 
     <!-- SQLite (replacing LocalDB) comes in through AssetManager.Migrations.Sqlite. -->
 
+    <!-- Only for File > Import data from the old app, which reads the old LocalDB database. -->
+    <PackageReference Include="Microsoft.Data.SqlClient" Version="8.0.0" />
+    <!-- SqlClient 8.0.0 pulls in 10.0.15, which has a known advisory (GHSA-jhxf-6qff-p2jg). -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.16" />
   </ItemGroup>
 

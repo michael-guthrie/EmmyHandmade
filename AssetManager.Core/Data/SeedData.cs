@@ -36,7 +36,7 @@ public static class SeedData
         var existingIds = await db.UnitsOfMeasure.AsNoTracking().Select(u => u.Id).ToListAsync(ct);
         var existing = existingIds.ToHashSet();
 
-        var missing = Units.Where(u => !existing.Contains(u.Id)).ToList();
+        var missing = Units().Where(u => !existing.Contains(u.Id)).ToList();
         if (missing.Count == 0) return 0;
 
         db.UnitsOfMeasure.AddRange(missing);
@@ -54,7 +54,7 @@ public static class SeedData
         // A conversion can only be inserted if both of its units exist.
         var unitIds = (await db.UnitsOfMeasure.AsNoTracking().Select(u => u.Id).ToListAsync(ct)).ToHashSet();
 
-        var missing = Conversions
+        var missing = Conversions()
             .Where(c => !existing.Contains((c.UnitFromId, c.UnitToId)))
             .Where(c => unitIds.Contains(c.UnitFromId) && unitIds.Contains(c.UnitToId))
             .ToList();
@@ -88,7 +88,14 @@ public static class SeedData
         return missing.Count;
     }
 
-    private static readonly UnitOfMeasure[] Units =
+    /// <summary>The names of the starter inventory items, as the seeder adds them.</summary>
+    public static IReadOnlyList<string> StarterInventoryItemNames { get; } =
+        InventoryItems().Select(i => i.Name).ToList();
+
+    // Methods, not static fields: each call must get new instances. An entity instance belongs to
+    // the context that added it, so sharing one set across contexts (tests run in parallel, and
+    // seeding runs again after an import) lets one context's tracking leak into another.
+    private static UnitOfMeasure[] Units() =>
     [
         new() { Id = 101, Name = "fl oz", UnitType = 1 },
         new() { Id = 102, Name = "oz", UnitType = 2 },
@@ -105,7 +112,7 @@ public static class SeedData
         new() { Id = 113, Name = "pack", UnitType = 1 },
     ];
 
-    private static readonly UnitConversion[] Conversions =
+    private static UnitConversion[] Conversions() =>
     [
         new() { UnitFromId = 103, UnitToId = 101, Factor = 128M },
         new() { UnitFromId = 111, UnitToId = 101, Factor = 33.81402270M },

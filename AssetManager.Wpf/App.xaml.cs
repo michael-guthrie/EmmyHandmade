@@ -89,6 +89,7 @@ public partial class App : Application
         services.AddSingleton<LookupCache>();
         services.AddSingleton<WindowManager>();
         services.AddSingleton<DatabaseBackupService>();
+        services.AddSingleton<LegacyImportService>();
 
         // View models.
         services.AddTransient<ViewInventoryViewModel>();

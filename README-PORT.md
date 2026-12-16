@@ -128,16 +128,39 @@ The file is an ordinary SQLite database: any SQLite tool on the same machine can
 
 ### Data from the old app
 
-The old app's data lives in SQL Server LocalDB, and the new app does not read it. Bringing it
-across needs a one-time import (planned, not built), which reads the old tables and copies them
-into the SQLite file. No EF6-to-EF Core baseline is needed, because the new database starts from
-its own first migration.
+The old app kept its data in SQL Server LocalDB, in `Data\AssetManager.mdf` beside its program
+files (ClickOnce put those under `%LOCALAPPDATA%\Apps\2.0`). **File ▸ Import data from the old
+app...** copies all of it into the SQLite file, once:
 
-For whoever writes that import: the EF Core model does **not** match the schema EF6 built, so do
-not point EF Core migrations at the old database. EF6 used `varchar` for five name and order
-columns, `decimal(18,2)` for several money and quantity columns, cascade deletes on three foreign
-keys, and its own constraint names (`PK_dbo.Batch`, `FK_dbo.BatchItem_dbo.Batch_BatchId`,
-`IX_BatchId`). Reading the data through the model is fine; migrating that database is not.
+1. It only runs while the new database holds nothing of the user's own (no orders, batches,
+   products, output, expenses or new inventory items), because it keeps the old ids so every
+   link between rows survives.
+2. It suggests the newest `AssetManager.mdf` it finds and lets you pick another.
+3. The old file is never changed. Attaching an `.mdf` to a newer SQL Server upgrades it in place,
+   so a file LocalDB doesn't already have attached is copied to a temp folder and the copy is
+   read, then detached and deleted.
+4. Every table is read first, then everything is written in one transaction, so a failure leaves
+   the new database as it was.
+5. The starter units, conversions and ingredients are replaced by the old database's own copies
+   (the old app seeded the same list, and you may have edited them since); anything missing is
+   seeded again afterwards.
+
+It needs LocalDB, which the old app needed too. The work is done by `LegacyDataImporter` in
+`AssetManager.Core` (provider-neutral: it reads any `DbConnection`) and `LegacyImportService` in
+the WPF app (LocalDB, copying, attaching).
+
+Why not just point EF Core at the old database: the EF Core model does **not** match the schema
+EF6 built. EF6 used `varchar` for five name and order columns, `decimal(18,2)` for several money
+and quantity columns, cascade deletes on three foreign keys, and its own constraint names
+(`PK_dbo.Batch`, `FK_dbo.BatchItem_dbo.Batch_BatchId`, `IX_BatchId`). Table and column names are
+the same, though, so the importer reads each table with `SELECT *` and matches columns by name. A
+column missing on either side, or a duplicate product name (the new model makes them unique), is
+reported in the import's summary rather than failing it.
+
+About the `.mdf` files in the repo: `Data/TrackingStore.mdf` is an empty database with no tables.
+`Data/TrackingStoreDesignTime.mdf` holds the full old schema with the starter data (13 units, 31
+conversions, 25 ingredients), the same set `SeedData` adds. An opt-in test reads it from a real
+SQL Server; see *Building and testing*.
 
 ---
 
@@ -244,10 +267,25 @@ and product totals, and batch line costing. SQLite has no decimal type, so EF Co
 as text and evaluates sums, products and comparisons with its own SQL functions (`ef_sum`,
 `ef_multiply`, `ef_compare`). The tests confirm those return exact values.
 
+The old-data import is tested against an in-memory SQLite copy of the old EF6 schema (every row,
+id and value carried across; refusal when the new database has data; rollback when a write fails;
+duplicate names; missing columns). One more test reads the real old schema from SQL Server and is
+skipped unless `ASSETMANAGER_TEST_LEGACY_SQLSERVER` holds a connection string to an attached copy
+of `AssetManager.Wpf/Data/TrackingStoreDesignTime.mdf`, for example on Windows:
+
+```
+copy AssetManager.Wpf\Data\TrackingStoreDesignTime*.* %TEMP%
+set ASSETMANAGER_TEST_LEGACY_SQLSERVER=Data Source=(localdb)\MSSQLLocalDB;AttachDbFilename=%TEMP%\TrackingStoreDesignTime.mdf;Initial Catalog=LegacyImportTest;Integrated Security=True
+dotnet test AssetManager.Port.slnf --filter "FullyQualifiedName~SQL_Server"
+```
+
+Attach a copy, not the repo file: attaching upgrades the file to the running SQL Server version.
+
 Reading `Database.ProviderName` inside `ConfigureConventions` works in EF Core 10: the PostgreSQL
 migration maps every `DateTime` to `timestamp without time zone`, as intended.
 
-Still unverified, because a build cannot show them: XAML bindings (WPF binding errors are runtime
+Still unverified, because a build cannot show them: the import's LocalDB steps (finding,
+copying, attaching and detaching the old file), which need Windows; XAML bindings (WPF binding errors are runtime
 warnings in the Output window, not build errors), nullable warnings at runtime, and the
 `WpfAnimatedGif` 2.x XAML namespace in `StartupSplash.xaml`.
 
